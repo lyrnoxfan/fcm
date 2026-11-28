@@ -138,10 +138,13 @@ class SyncApiClient(
         }.getOrDefault(emptyList())
         if (entries.size <= MAX_APPS_PER_PAYLOAD) return listOf(rowJson(row))
 
-        return entries.chunked(MAX_APPS_PER_PAYLOAD).mapIndexed { index, chunk ->
+        return entries.chunked(MAX_APPS_PER_PAYLOAD).map { chunk ->
             val appJson = JSONObject().also { value -> chunk.forEach { (name, millis) -> value.put(name, millis) } }
+            // Every chunk of the same day upserts the same __device__ row, so keep the real
+            // device total instead of 0; sending 0 for later chunks overwrote the true value
+            // and zeroed the day's device usage on the server.
             rowJson(row)
-                .put("deviceForegroundMillis", if (index == 0) row.deviceForegroundMillis else 0L)
+                .put("deviceForegroundMillis", row.deviceForegroundMillis)
                 .put("appForeground", appJson)
                 .put("app_foreground", appJson)
         }

@@ -148,7 +148,9 @@ class SyncCoordinator(context: Context) {
                 if (existing != null && existing.status !in setOf(STATUS_PENDING, STATUS_DELIVERED)) {
                     val error = ackError(client, deviceId, token, command.id, existing.status, existing.detail)
                     val detail = appendDetail(existing.detail, error?.let { "ACK 失败：$it" })
-                    database.syncCommandDao().mark(command.id, existing.status, error?.let { null } ?: now, detail)
+                    // Only latch acknowledgedAtMillis when the ACK actually succeeded; a failed ACK
+                    // must stay null so the next sync retries it instead of dropping the command.
+                    database.syncCommandDao().mark(command.id, existing.status, if (error == null) now else null, detail)
                     onCommandStatus?.invoke(CommandSyncUpdate(command.id, command.type, existing.status, detail))
                     if (error != null && firstAckError == null) firstAckError = error
                     return@forEach
@@ -181,7 +183,8 @@ class SyncCoordinator(context: Context) {
                 database.syncCommandDao().mark(
                     command.id,
                     outcome,
-                    executionError?.let { null } ?: System.currentTimeMillis(),
+                    // Keep acknowledgedAtMillis null when the final ACK failed so it is retried.
+                    if (executionError == null) System.currentTimeMillis() else null,
                     detail,
                 )
                 onCommandStatus?.invoke(CommandSyncUpdate(command.id, command.type, outcome, detail))
